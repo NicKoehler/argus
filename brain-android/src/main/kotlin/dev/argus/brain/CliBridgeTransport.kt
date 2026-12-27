@@ -886,6 +886,7 @@ class CliBridgeTransport internal constructor(
             "sensor.motion_detect",
             "sensor.step_detector",
             "sensor.step_counter",
+            "media",
         )
 
         const val ACT_SCHEMA_VERSION = 1

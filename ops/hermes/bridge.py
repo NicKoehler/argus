@@ -112,6 +112,7 @@ AVAILABLE_TRIGGER_IDS = (
     "sensor.motion_detect",
     "sensor.step_detector",
     "sensor.step_counter",
+    "media",
 )
 # Shape of a trigger id a client may announce, known or not, and how many: bounds the input only.
 TRIGGER_ID_RE = re.compile(r"[a-z][a-z0-9_]{0,31}(?:\.[a-z][a-z0-9_]{0,31}){0,2}\Z")
@@ -233,6 +234,7 @@ AutomationDraft JSON (names and casing are exact):
   "conditions": Condition | null,          // optional
   "rationale": string,                     // optional
   "cooldownMs": integer >= 0               // optional
+  "exit": {"trigger":Trigger, "restore":boolean, "actions":[Action, ...]} // optional
 }
 
 Trigger, discriminated by "type":
@@ -266,6 +268,7 @@ Trigger, discriminated by "type":
   draft's cooldown must be 60000..604800000 ms. Raw sensors and high-rate sampling are not allowed.
   Use a kind ONLY if "sensor.<kind>" is in available_triggers (often only significant_motion): a
   step goal ("when I reach 10000 steps") without "sensor.step_counter" is unsupported.
+- {"type":"media", "state":"PLAYING"|"STOPPED"}
 
 Condition, discriminated by "type":
 - {"type":"time_window", "startLocal":"HH:mm", "endLocal":"HH:mm", "tz":string}
@@ -1060,6 +1063,9 @@ BINDING RULES:
 16. installed_app_candidates, when present in the user DATA, were matched locally from launcher apps.
     If exactly one candidate clearly matches the requested app, use its package and do NOT ask the
     user for an exact package name. Never invent a package outside those candidates.
+17. If the user asks for a start/end interval (for example DND only while media is playing), emit ONE
+   draft with "exit": {{"trigger":Trigger, "restore":true, "actions":[]}}. Start and exit triggers
+   must differ; do not create two separate rules.
 {state_query_rules}
 
 {draft_schema}
@@ -1447,6 +1453,24 @@ def _reply_trigger_allowed(trigger: Any, whitelisted_contact_ids: set[str]) -> b
     )
 
 
+def _span_start_supported(trigger: dict[str, Any]) -> bool:
+    if trigger["type"] == "immediate":
+        return False
+    if trigger["type"] == "time":
+        return trigger.get("at") is None and trigger.get("afterMs") is None
+    return True
+
+
+def _span_exit_supported(trigger: dict[str, Any]) -> bool:
+    if trigger["type"] in {"immediate", "manual"}:
+        return False
+    if trigger["type"] == "time":
+        return trigger.get("at") is None and trigger.get("afterMs") is None
+    if trigger["type"] == "geofence":
+        return trigger.get("transition") != "DWELL"
+    return True
+
+
 def validate_draft(
     value: Any,
     available_tools: set[str],
@@ -1456,7 +1480,7 @@ def validate_draft(
     state_reader_families: set[str] | frozenset[str] = frozenset(),
 ) -> bool:
     if not isinstance(value, dict) or not _exact_keys(
-        value, {"name", "trigger", "actions"}, {"conditions", "rationale", "cooldownMs", "vars"}
+        value, {"name", "trigger", "actions"}, {"conditions", "rationale", "cooldownMs", "vars", "exit"}
     ):
         return False
     if not _string(value["name"], 256) or not validate_trigger(
@@ -1467,17 +1491,41 @@ def validate_draft(
         value["trigger"], available_triggers
     ):
         return False
+    exit_spec = value.get("exit")
+    exit_actions: list[Any] = []
+    if exit_spec is not None:
+        if not isinstance(exit_spec, dict) or not _exact_keys(
+            exit_spec, {"trigger"}, {"restore", "actions"}
+        ):
+            return False
+        end = exit_spec["trigger"]
+        if not validate_trigger(end, whitelisted_contact_ids):
+            return False
+        if available_triggers is not None and not trigger_allowed(end, available_triggers):
+            return False
+        if not _span_start_supported(value["trigger"]) or not _span_exit_supported(end):
+            return False
+        if end == value["trigger"]:
+            return False
+        restore = exit_spec.get("restore", True)
+        exit_actions = exit_spec.get("actions", [])
+        if not isinstance(restore, bool) or not isinstance(exit_actions, list):
+            return False
+        if not restore and not exit_actions:
+            return False
     actions = value["actions"]
     if not isinstance(actions, list) or not actions:
         return False
     # PREFLIGHT ITERATIVO (§2.5): profondità e numero nodi vanno limitati PRIMA di qualsiasi
     # discesa ricorsiva — un input ostile potrebbe annidare migliaia di livelli e far esplodere
     # il recursion limit di Python. Verifica anche che i rami if/while siano liste (fail-closed).
-    if not _preflight_program(actions):
+    if not _preflight_program(actions + exit_actions):
         return False
     # actResolved v3 copre InvokeLlm v1. InvokeLlmV2 non ha ancora un profilo risolto capace di
     # trasportare runtime_data: non accettare programmi che il device rifiuterebbe a esecuzione.
-    if _program_requires_p4(value, actions) and _tree_contains_action(actions, "invoke_llm_v2"):
+    if _program_requires_p4(value, actions + exit_actions) and _tree_contains_action(
+        actions + exit_actions, "invoke_llm_v2"
+    ):
         return False
 
     # --- Variabili P4 (§2.2): binding tipati + classificazione, tetto 16 (incl. captureAs). ---
@@ -1494,7 +1542,7 @@ def validate_draft(
         var_names.append(name)
     if len(var_names) != len(set(var_names)):
         return False
-    captures = _collect_captures(actions)
+    captures = _collect_captures(actions + exit_actions)
     if captures is None:
         return False
     if len(captures) != len(set(captures)):
@@ -1525,6 +1573,20 @@ def validate_draft(
         for action in actions
     ):
         return False
+    if exit_spec is not None and exit_actions:
+        end = exit_spec["trigger"]
+        if not all(
+            _validate_action_node(
+                action, end, available_tools, allowed_state_keys, state_reader_families,
+                known_vars, whitelisted_contact_ids, cond_count,
+            )
+            for action in exit_actions
+        ):
+            return False
+        if _tree_contains_run_shell(exit_actions) and not _shell_trigger_allowed(
+            end, whitelisted_contact_ids
+        ):
+            return False
     if cond_count[0] > MAX_CONDITIONS:
         return False
 
@@ -1543,7 +1605,7 @@ def validate_draft(
     if value["trigger"]["type"] == "sensor" and not 60_000 <= cooldown <= 604_800_000:
         return False
     # Budget tempo worst-case statico su tutto l'albero (§2.5): ≤6 ore.
-    if _worst_case_budget_ms(actions) > MAX_TIME_BUDGET_MS:
+    if _worst_case_budget_ms(actions + exit_actions) > MAX_TIME_BUDGET_MS:
         return False
     return True
 
@@ -2064,6 +2126,12 @@ def validate_trigger(value: Any, whitelisted_contact_ids: set[str]) -> bool:
     if kind == "immediate":
         # Esegui-una-volta-all'arm: nessun campo oltre "type" (l'orario e' nell'azione).
         return _exact_keys(value, {"type"})
+    if kind == "media":
+        return (
+            _exact_keys(value, {"type", "state"})
+            and isinstance(value["state"], str)
+            and value["state"] in {"PLAYING", "STOPPED"}
+        )
     specs: dict[str, tuple[set[str], set[str]]] = {
         "notification": ({"type", "pkg"}, {"conversationId", "sender", "isGroup", "titleMatch", "textMatch"}),
         "phone_state": ({"type", "event"}, {"number", "textMatch"}),

@@ -49,7 +49,8 @@
     "sensor.stationary_detect",
     "sensor.motion_detect",
     "sensor.step_detector",
-    "sensor.step_counter"
+    "sensor.step_counter",
+    "media"
   ],
   "state_readers": {
     "policy_version": 1,
