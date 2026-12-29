@@ -184,6 +184,12 @@ class CliBridgeTransportTest {
             CliBridgeTransport.BRIDGE_COMPILE_TRIGGERS,
             sent.jsonObject.getValue("available_triggers").jsonArray.map { it.jsonPrimitive.content },
         )
+        assertTrue("media" in CliBridgeTransport.BRIDGE_COMPILE_TRIGGERS)
+        assertTrue(
+            golden.jsonObject.getValue("available_triggers").jsonArray.any {
+                it.jsonPrimitive.content == "media"
+            }
+        )
         // I nomi dei segreti e delle modalità non fanno parte della busta del bridge.
         assertFalse("ha_token" in raw)
         assertFalse("\"Work\"" in raw)

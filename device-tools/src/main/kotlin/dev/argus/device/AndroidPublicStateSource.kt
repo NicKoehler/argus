@@ -24,6 +24,7 @@ import android.provider.Settings
  */
 class AndroidPublicStateSource(context: Context) : PublicStateSource {
     private val appContext = context.applicationContext
+    private val dndRules = DndRuleManager(appContext)
 
     override fun battery(): BatteryReading? {
         // Intent sticky: con receiver nullo non si registra nulla e non serve alcun flag.
@@ -41,8 +42,7 @@ class AndroidPublicStateSource(context: Context) : PublicStateSource {
 
     override fun ringerMode(): Int? = appContext.getSystemService(AudioManager::class.java)?.ringerMode
 
-    override fun interruptionFilter(): Int? =
-        appContext.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
+    override fun interruptionFilter(): Int? = dndRules.currentInterruptionFilter()
 
     override fun airplaneMode(): Int? {
         val value = Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, MISSING)

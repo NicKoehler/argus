@@ -149,7 +149,7 @@ un'azione non disponibile non deve mai apparire compilabile.
 In v2 `available_triggers` è obbligatorio e univoco. Nel solo v1 legacy può essere omesso per i
 client pre-P2. Il vocabolario del bridge è l'elenco chiuso `AVAILABLE_TRIGGER_IDS` (`time`, `immediate`,
 `notification`, `geofence`, `phone_state.sms|call`, `connectivity.wifi|wifi.identity|bt|power`,
-`sensor.<kind>` dei cinque kind di base); le voci note stanno nel suo ordine canonico. Una voce ben
+`sensor.<kind>` dei cinque kind di base e `media` con `PLAYING`/`STOPPED`); le voci note stanno nel suo ordine canonico. Una voce ben
 formata ma sconosciuta (un'app più nuova: `manual`, `screen`, i trigger 0.8…) viene tolta, non fa
 rifiutare il manifest; una voce malformata, duplicata o fuori ordine sì (`invalid_manifest`). Dal lato
 Android `CliBridgeTransport` invia comunque solo le voci di questo elenco, così anche un bridge già
@@ -164,9 +164,9 @@ Cosa compila il bridge: i trigger qui sopra (geofence solo ENTER/EXIT); le condi
 `set_volume`, `set_flashlight`, `set_dark_mode`, `vibrate`, `launch_app`, `open_url`,
 `open_settings_screen`, `show_notification`, `set_alarm`, `set_timer`, `copy_to_clipboard`, `copy_text`,
 `whatsapp_reply`, `run_shell`, `write_setting`, `invoke_llm`, `invoke_llm_v2`, più `wait`/`if`/`while`.
-Il resto del vocabolario dell'app (dalla 0.4.1 in poi: avvio manuale, schermo, batteria, app, lettura ad
-alta voce, richieste HTTP, azioni privilegiate, macro, e tutto il vocabolario 0.8) si compila solo con un
-provider diretto. PhoneState è distinto in `.sms`/`.call`; Connectivity in `.wifi`,
+Il trigger `media` (`PLAYING`/`STOPPED`) è supportato. Il resto del vocabolario dell'app (avvio manuale,
+schermo, batteria, app, lettura ad alta voce, richieste HTTP, azioni privilegiate, macro e tutto il
+vocabolario 0.8) si compila solo con un provider diretto. PhoneState è distinto in `.sms`/`.call`; Connectivity in `.wifi`,
 `.bt`, `.power`. Un filtro SSID (`Connectivity.match`) richiede inoltre
 `connectivity.wifi.identity`, pubblicato solo con location foreground+background. Il controllo
 server non sostituisce la rivalidazione delle capability sul telefono.

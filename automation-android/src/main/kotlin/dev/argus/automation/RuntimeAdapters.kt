@@ -39,6 +39,7 @@ import dev.argus.engine.model.CapabilityIds
 import dev.argus.engine.model.CapabilityRequirements
 import dev.argus.engine.model.StoredValue
 import dev.argus.engine.model.UserModeSnapshot
+import dev.argus.engine.model.StateKeys
 import dev.argus.engine.runtime.StoredValueStore
 import dev.argus.engine.runtime.UserModeStore
 import dev.argus.engine.model.Trigger
@@ -130,8 +131,15 @@ class LazyDeviceStateProvider(
     override suspend fun current(request: StateReadRequest): DeviceState {
         if (request.isEmpty) return DeviceState()
         val publicValues = readPublic(request.keys)
+        // Su Android 15+ DND è letto solo dalla rule di Argus: se il lettore pubblico non lo legge,
+        // non si ricade mai sul filtro globale tramite Shizuku/root.
+        val publicOnlyKeys = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            setOf(StateKeys.DND)
+        } else {
+            emptySet()
+        }
         // Solo ciò che le API pubbliche non hanno dato passa dallo shell, e solo con Shizuku autorizzato.
-        val privilegedKeys = request.keys - publicValues.keys
+        val privilegedKeys = request.keys - publicValues.keys - publicOnlyKeys
         val needsPrivilegedState = privilegedKeys.isNotEmpty() || request.includeForegroundApp ||
             request.queries.isNotEmpty()
         val authorized = needsPrivilegedState && runCatching {
