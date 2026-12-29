@@ -17,6 +17,7 @@ import android.provider.AlarmClock
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.argus.device.DndRuleManager
 import dev.argus.device.RingerMode
 import dev.argus.engine.model.DndMode
 import dev.argus.engine.model.SettingsScreen
@@ -37,6 +38,7 @@ class AndroidBaseActionSurface(
     private val isProcessForeground: () -> Boolean = { isProcessInForeground() },
 ) : BaseActionSurface {
     private val appContext = context.applicationContext
+    private val dndRules = DndRuleManager(appContext)
     private val notificationManager: NotificationManager
         get() = appContext.getSystemService(NotificationManager::class.java)
     private val audioManager: AudioManager
@@ -46,7 +48,7 @@ class AndroidBaseActionSurface(
         notificationManager.isNotificationPolicyAccessGranted
 
     override fun setInterruptionFilter(mode: DndMode) {
-        notificationManager.setInterruptionFilter(
+        dndRules.setInterruptionFilter(
             when (mode) {
                 DndMode.OFF -> NotificationManager.INTERRUPTION_FILTER_ALL
                 DndMode.PRIORITY -> NotificationManager.INTERRUPTION_FILTER_PRIORITY
